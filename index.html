@@ -73,7 +73,7 @@ button.p{background:var(--acc);border-color:var(--acc);color:var(--on)}
 const $=i=>document.getElementById(i);
 const get=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}};
 const set=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-let phrases=get('mv-frases',['Estoy sin voz, escribo para hablar.','Dame un segundo, estoy escribiendo.','Sí','No','Gracias','¿Me lo puedes repetir?','¿Cuánto es?','¿Puedo pagar con tarjeta?']);
+let phrases=get('mv-frases',['Estoy sin voz, escribo para hablar.','Dame un segundo, estoy escribiendo.','Sí','No','Gracias','¿Me lo puedes repetir?','¿Cuánto es?','¿Puedo pagar con tarjeta?','Un café escapó de la cárcel y ahora es un expresso.']);
 let del=false;
 const input=$('in');
 input.value=get('mv-borrador','');
