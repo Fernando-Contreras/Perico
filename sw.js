@@ -1,10 +1,10 @@
 // Sirve la copia guardada (funciona sin internet) y la actualiza en segundo plano.
 // Los cambios publicados se ven en la siguiente apertura.
-const CACHE = 'mi-voz-v3';
-const FILES = ['./', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'mi-voz-v4';
+const FILES = ['./', 'manifest.webmanifest', 'perico-apple-touch-icon.png', 'perico-icon-192.png', 'perico-icon-512.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
