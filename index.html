@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi voz</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mi voz">
+<meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101113" media="(prefers-color-scheme: dark)">
+<style>
+:root{--bg:#f6f5f2;--fg:#141414;--card:#fff;--line:#d8d5ce;--acc:#1554d1;--on:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#101113;--fg:#f4f4f4;--card:#1c1e22;--line:#34373d;--acc:#6ea0ff;--on:#08142e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.4 -apple-system,system-ui,sans-serif}
+main{max-width:560px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+textarea,input{width:100%;font:inherit;font-size:22px;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+button{font:inherit;font-weight:600;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;touch-action:manipulation}
+button.p{background:var(--acc);border-color:var(--acc);color:var(--on)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.head{display:flex;justify-content:space-between;align-items:center;margin:18px 0 8px}
+.head h2{font-size:17px;margin:0}
+.head button{padding:6px 12px}
+#list{display:grid;gap:8px}
+#list button{text-align:left;font-weight:500}
+#list.del button{border-color:#c0392b}
+#list.del button::before{content:"✕  ";color:#c0392b}
+#big{position:fixed;inset:0;z-index:9;background:#000;color:#fff;display:none;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#big.on{display:flex}
+#stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:12px;overflow:auto}
+#txt{width:100%;margin:auto;text-align:center;font-weight:800;line-height:1.1;white-space:pre-wrap;overflow-wrap:break-word}
+#big.flip #stage{transform:rotate(180deg)}
+#bar{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:8px}
+#bar button{background:#1c1e22;color:#fff;border-color:#34373d}
+#note{font-size:14px;opacity:.7}
+</style>
+</head>
+<body>
+<main>
+<textarea id="in" rows="3" placeholder="Escribe aquí…" enterkeyhint="go" aria-label="Tu mensaje"></textarea>
+<div class="row"><button class="p" id="show">Mostrar grande</button><button class="p" id="say">Decir en voz</button></div>
+<div class="row"><button id="save">Guardar frase</button><button id="clear">Borrar</button></div>
+<div class="head"><h2>Mis frases</h2><button id="edit">Quitar</button></div>
+<div id="list"></div>
+<p id="note">Toca una frase para mostrarla en grande. Enter también muestra tu texto.</p>
+</main>
+<div id="big">
+<div id="stage"><div id="txt"></div></div>
+<div id="bar"><button id="bsay">Decir</button><button id="bflip">Voltear</button><button id="bclose">Cerrar</button></div>
+</div>
+<script>
+const $=i=>document.getElementById(i);
+const get=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v??d}catch(e){return d}};
+const set=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let phrases=get('mv-frases',['Estoy sin voz, escribo para hablar.','Dame un segundo, estoy escribiendo.','Sí','No','Gracias','¿Me lo puedes repetir?','¿Cuánto es?','¿Puedo pagar con tarjeta?']);
+let del=false;
+const input=$('in');
+input.value=get('mv-borrador','');
+
+function render(){
+  const l=$('list');l.textContent='';l.className=del?'del':'';
+  phrases.forEach((p,i)=>{
+    const b=document.createElement('button');b.textContent=p;
+    b.onclick=()=>{if(del){phrases.splice(i,1);set('mv-frases',phrases);render()}else show(p)};
+    l.append(b);
+  });
+  $('edit').textContent=del?'Listo':'Quitar';
+}
+function fit(){
+  const s=$('stage'),t=$('txt');let lo=20,hi=400;
+  t.style.overflowWrap='normal';
+  while(lo<hi){
+    const m=Math.ceil((lo+hi)/2);t.style.fontSize=m+'px';
+    if(t.scrollHeight<=s.clientHeight-24&&t.scrollWidth<=t.clientWidth)lo=m;else hi=m-1;
+  }
+  t.style.fontSize=lo+'px';t.style.overflowWrap='break-word';
+}
+function show(text){
+  if(!text.trim())return;
+  input.blur();$('txt').textContent=text.trim();$('big').classList.add('on');
+  requestAnimationFrame(fit);
+}
+function say(text){
+  if(!text.trim()||!window.speechSynthesis)return;
+  const u=new SpeechSynthesisUtterance(text);u.lang='es-MX';
+  const vs=speechSynthesis.getVoices();
+  const v=vs.find(x=>x.lang.replace('_','-')==='es-MX')||vs.find(x=>x.lang.startsWith('es'));
+  if(v)u.voice=v;
+  speechSynthesis.cancel();speechSynthesis.speak(u);
+}
+input.oninput=()=>set('mv-borrador',input.value);
+input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();show(input.value)}};
+$('show').onclick=()=>show(input.value);
+$('say').onclick=()=>say(input.value);
+$('save').onclick=()=>{const t=input.value.trim();if(t&&!phrases.includes(t)){phrases.unshift(t);set('mv-frases',phrases);render()}};
+$('clear').onclick=()=>{input.value='';set('mv-borrador','');input.focus()};
+$('edit').onclick=()=>{del=!del;render()};
+$('bsay').onclick=()=>say($('txt').textContent);
+$('bflip').onclick=()=>$('big').classList.toggle('flip');
+$('bclose').onclick=()=>$('big').classList.remove('on','flip');
+addEventListener('resize',()=>{if($('big').classList.contains('on'))fit()});
+if(window.speechSynthesis)speechSynthesis.getVoices();
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
