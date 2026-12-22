@@ -1,6 +1,6 @@
 // Sirve la copia guardada (funciona sin internet) y la actualiza en segundo plano.
 // Los cambios publicados se ven en la siguiente apertura.
-const CACHE = 'mi-voz-v2';
+const CACHE = 'mi-voz-v3';
 const FILES = ['./', 'manifest.webmanifest', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

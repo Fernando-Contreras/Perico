@@ -1,4 +1,4 @@
-# Mi voz
+# Perico
 
 Comunicador de texto gigante y voz (es-MX) para iPhone. PWA que funciona sin internet.
 
