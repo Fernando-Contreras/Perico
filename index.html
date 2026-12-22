@@ -43,6 +43,7 @@ button.p{background:var(--acc);border-color:var(--acc);color:var(--on)}
 <main>
 <textarea id="in" rows="3" placeholder="Escribe aquí…" enterkeyhint="go" aria-label="Tu mensaje"></textarea>
 <div class="row"><button class="p" id="show">Mostrar grande</button><button class="p" id="say">Decir en voz</button></div>
+<div class="row" role="group" aria-label="Voz"><button id="mujer">Voz de mujer</button><button id="hombre">Voz de hombre</button></div>
 <div class="row"><button id="save">Guardar frase</button><button id="clear">Borrar</button></div>
 <div class="head"><h2>Mis frases</h2><button id="edit">Quitar</button></div>
 <div id="list"></div>
@@ -86,17 +87,30 @@ function show(text){
 }
 // Evita las voces robóticas y de broma de Apple; prefiere Paulina (es-MX).
 const rara=v=>/eloquence|speech\.synthesis\.voice/i.test(v.voiceURI)||/^(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/.test(v.name);
+// Voces de hombre en español, de la preferida a la última opción.
+const HOMBRES=[/^Juan\b/,/^Jorge\b/,/^Carlos\b/,/^Diego\b/];
+let genero=get('mv-genero','mujer');
+const mejor=l=>l.find(v=>/premium|enhanced|mejorada/i.test(v.name+v.voiceURI))||l[0];
 function voz(){
-  const buenas=speechSynthesis.getVoices().filter(v=>!rara(v));
-  const de=l=>buenas.filter(v=>v.lang.replace('_','-')===l);
+  const es=speechSynthesis.getVoices().filter(v=>/^es[-_]/i.test(v.lang));
+  const buenas=es.filter(v=>!rara(v));
+  const esHombre=v=>HOMBRES.some(r=>r.test(v.name));
+  if(genero==='hombre'){
+    for(const r of HOMBRES){const v=mejor(buenas.filter(x=>r.test(x.name)));if(v)return v}
+    // Sin voz natural de hombre: una sintética de Apple, aunque suene más robótica.
+    return es.find(v=>/^(Reed|Eddy)\b/.test(v.name)&&/MX/.test(v.lang))||es.find(v=>/^(Reed|Eddy)\b/.test(v.name));
+  }
+  const de=l=>buenas.filter(v=>v.lang.replace('_','-')===l&&!esHombre(v));
   const mx=de('es-MX');
-  return mx.find(v=>/premium|enhanced|mejorada/i.test(v.name+v.voiceURI))||mx.find(v=>/paulina/i.test(v.name))||mx[0]||de('es-US')[0];
+  return mejor(mx.filter(v=>/paulina/i.test(v.name)))||mejor(mx)||de('es-US')[0];
 }
 function say(text){
   if(!text.trim()||!window.speechSynthesis)return;
   const u=new SpeechSynthesisUtterance(text);u.lang='es-MX';
   const v=voz();
-  if(v)u.voice=v;
+  if(v){u.voice=v;u.lang=v.lang}
+  // Si el teléfono no tiene ninguna voz de hombre, baja el tono.
+  else if(genero==='hombre')u.pitch=0.6;
   speechSynthesis.cancel();speechSynthesis.speak(u);
 }
 input.oninput=()=>set('mv-borrador',input.value);
@@ -106,6 +120,9 @@ $('say').onclick=()=>say(input.value);
 $('save').onclick=()=>{const t=input.value.trim();if(t&&!phrases.includes(t)){phrases.unshift(t);set('mv-frases',phrases);render()}};
 $('clear').onclick=()=>{input.value='';set('mv-borrador','');input.focus()};
 $('edit').onclick=()=>{del=!del;render()};
+function marcar(){for(const g of ['mujer','hombre']){$(g).classList.toggle('p',g===genero);$(g).setAttribute('aria-pressed',g===genero)}}
+for(const g of ['mujer','hombre'])$(g).onclick=()=>{genero=g;set('mv-genero',g);marcar()};
+marcar();
 $('bsay').onclick=()=>say($('txt').textContent);
 $('bflip').onclick=()=>$('big').classList.toggle('flip');
 $('bclose').onclick=()=>$('big').classList.remove('on','flip');
