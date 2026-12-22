@@ -24,6 +24,7 @@ button.p{background:var(--acc);border-color:var(--acc);color:var(--on)}
 .head{display:flex;justify-content:space-between;align-items:center;margin:18px 0 8px}
 .head h2{font-size:17px;margin:0}
 .head button{padding:6px 12px}
+@media (orientation:landscape){main{max-width:none}}
 #list{display:grid;gap:8px}
 #list button{text-align:left;font-weight:500}
 #list.del button{border-color:#c0392b}
@@ -83,11 +84,18 @@ function show(text){
   input.blur();$('txt').textContent=text.trim();$('big').classList.add('on');
   requestAnimationFrame(fit);
 }
+// Evita las voces robóticas y de broma de Apple; prefiere Paulina (es-MX).
+const rara=v=>/eloquence|speech\.synthesis\.voice/i.test(v.voiceURI)||/^(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/.test(v.name);
+function voz(){
+  const buenas=speechSynthesis.getVoices().filter(v=>!rara(v));
+  const de=l=>buenas.filter(v=>v.lang.replace('_','-')===l);
+  const mx=de('es-MX');
+  return mx.find(v=>/premium|enhanced|mejorada/i.test(v.name+v.voiceURI))||mx.find(v=>/paulina/i.test(v.name))||mx[0]||de('es-US')[0];
+}
 function say(text){
   if(!text.trim()||!window.speechSynthesis)return;
   const u=new SpeechSynthesisUtterance(text);u.lang='es-MX';
-  const vs=speechSynthesis.getVoices();
-  const v=vs.find(x=>x.lang.replace('_','-')==='es-MX')||vs.find(x=>x.lang.startsWith('es'));
+  const v=voz();
   if(v)u.voice=v;
   speechSynthesis.cancel();speechSynthesis.speak(u);
 }
