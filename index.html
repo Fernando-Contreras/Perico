@@ -27,6 +27,7 @@ button.p{background:var(--acc);border-color:var(--acc);color:var(--on)}
 #genero[aria-checked=true] i::after{transform:translateX(28px)}
 #genero span{opacity:.35}
 #genero[aria-checked=false] span:first-child,#genero[aria-checked=true] span:last-child{opacity:1}
+#estado{text-align:center;font-size:15px;margin:0;opacity:.75}
 .head{display:flex;justify-content:space-between;align-items:center;margin:18px 0 8px}
 .head h2{font-size:17px;margin:0}
 .head button{padding:6px 12px}
@@ -50,6 +51,7 @@ button.p{background:var(--acc);border-color:var(--acc);color:var(--on)}
 <textarea id="in" rows="3" placeholder="Escribe aquí…" enterkeyhint="go" aria-label="Tu mensaje"></textarea>
 <div class="row"><button class="p" id="show">Mostrar grande</button><button class="p" id="say">Decir en voz</button></div>
 <button id="genero" role="switch" aria-label="Voz de hombre"><span aria-hidden="true">👩</span><i></i><span aria-hidden="true">👨</span></button>
+<p id="estado" role="status"></p>
 <div class="row"><button id="save">Guardar frase</button><button id="clear">Borrar</button></div>
 <div class="head"><h2>Mis frases</h2><button id="edit">Quitar</button></div>
 <div id="list"></div>
@@ -105,31 +107,76 @@ function show(text){
 }
 // Evita las voces robóticas y de broma de Apple; prefiere Paulina (es-MX).
 const rara=v=>/eloquence|speech\.synthesis\.voice/i.test(v.voiceURI)||/^(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/.test(v.name);
-// Voces de hombre en español, de la preferida a la última opción.
-const HOMBRES=[/^Juan\b/,/^Jorge\b/,/^Carlos\b/,/^Diego\b/];
 let genero=get('mv-genero','mujer');
-const mejor=l=>l.find(v=>/premium|enhanced|mejorada/i.test(v.name+v.voiceURI))||l[0];
 function voz(){
-  const es=speechSynthesis.getVoices().filter(v=>/^es[-_]/i.test(v.lang));
-  const buenas=es.filter(v=>!rara(v));
-  const esHombre=v=>HOMBRES.some(r=>r.test(v.name));
-  if(genero==='hombre'){
-    for(const r of HOMBRES){const v=mejor(buenas.filter(x=>r.test(x.name)));if(v)return v}
-    // Sin voz natural de hombre: una sintética de Apple, aunque suene más robótica.
-    return es.find(v=>/^(Reed|Eddy)\b/.test(v.name)&&/MX/.test(v.lang))||es.find(v=>/^(Reed|Eddy)\b/.test(v.name));
-  }
-  const de=l=>buenas.filter(v=>v.lang.replace('_','-')===l&&!esHombre(v));
+  const buenas=speechSynthesis.getVoices().filter(v=>!rara(v)&&!/^(Juan|Jorge|Carlos|Diego)\b/.test(v.name));
+  const de=l=>buenas.filter(v=>v.lang.replace('_','-')===l);
   const mx=de('es-MX');
+  const mejor=l=>l.find(v=>/premium|enhanced|mejorada/i.test(v.name+v.voiceURI))||l[0];
   return mejor(mx.filter(v=>/paulina/i.test(v.name)))||mejor(mx)||de('es-US')[0];
 }
-function say(text){
-  if(!text.trim()||!window.speechSynthesis)return;
+function decirMujer(text){
+  if(!window.speechSynthesis)return;
   const u=new SpeechSynthesisUtterance(text);u.lang='es-MX';
   const v=voz();
   if(v){u.voice=v;u.lang=v.lang}
-  // Si el teléfono no tiene ninguna voz de hombre, baja el tono.
-  else if(genero==='hombre')u.pitch=0.6;
   speechSynthesis.cancel();speechSynthesis.speak(u);
+}
+
+// Voz de hombre (voz.js). TONO<1 la hace más grave; LENTO la compensa en duración.
+const TONO=2**(-2/12),LENTO=1.1;
+let motor,lista=false,turno=0,audio,sonando;
+const estado=t=>{$('estado').textContent=t};
+function cargarHombre(){
+  if(motor||!window.Worker)return;
+  navigator.storage?.persist?.();
+  estado('Preparando la voz de hombre…');
+  set('mv-cargando',true);  // si la app se cierra cargando, al volver se usa la de mujer
+  motor=new Worker('voz.js',{type:'module'});
+  motor.onmessage=({data:d})=>{
+    if(d.type==='avance')estado(`Descargando la voz de hombre… ${d.p} %`);
+    else if(d.type==='lista'){lista=true;set('mv-cargando',false);estado('')}
+    else if(d.type==='error')falla(d.detalle);
+    else if(d.type==='audio'&&d.id===turno){estado('');sonar(d.audio)}
+  };
+  motor.onerror=e=>falla(e.message);
+  motor.postMessage({type:'cargar'});
+}
+function falla(detalle){
+  console.warn('Voz de hombre:',detalle);
+  motor?.terminate();motor=null;lista=false;set('mv-cargando',false);
+  estado('No se pudo cargar la voz de hombre. Se usará la de mujer.');
+}
+// iPhone solo deja sonar si el audio se activa dentro del toque.
+function activarAudio(){
+  audio||=new (window.AudioContext||window.webkitAudioContext)();
+  if(navigator.audioSession)navigator.audioSession.type='playback';
+  if(audio.state!=='running')audio.resume();
+}
+function sonar(datos){
+  const b=audio.createBuffer(1,datos.length,22050);b.getChannelData(0).set(datos);
+  sonando=audio.createBufferSource();sonando.buffer=b;sonando.playbackRate.value=TONO;
+  sonando.connect(audio.destination);sonando.start();
+}
+function callar(){
+  turno++;
+  try{sonando?.stop()}catch(e){}
+  window.speechSynthesis?.cancel();
+}
+function say(text){
+  if(!text.trim())return;
+  callar();
+  if(genero==='hombre'){
+    cargarHombre();
+    if(lista){
+      activarAudio();estado('Preparando…');
+      motor.postMessage({type:'decir',id:turno,texto:text.trim(),largo:LENTO*TONO});
+      return;
+    }
+    // Mientras no esté lista, que no se quede sin hablar.
+    if(motor)estado('La voz de hombre aún se está cargando; usé la de mujer.');
+  }
+  decirMujer(text);
 }
 input.oninput=()=>set('mv-borrador',input.value);
 input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();show(input.value)}};
@@ -138,9 +185,15 @@ $('say').onclick=()=>say(input.value);
 $('save').onclick=()=>{const t=input.value.trim();if(t&&!phrases.includes(t)){phrases.unshift(t);set('mv-frases',phrases);render()}};
 $('clear').onclick=()=>{input.value='';set('mv-borrador','');input.focus()};
 $('edit').onclick=()=>{del=!del;render()};
-function marcar(){$('genero').setAttribute('aria-checked',genero==='hombre')}
+function marcar(){
+  $('genero').setAttribute('aria-checked',genero==='hombre');
+  if(genero==='hombre')cargarHombre();else estado('');
+}
 $('genero').onclick=()=>{genero=genero==='hombre'?'mujer':'hombre';set('mv-genero',genero);marcar()};
+const fallo=genero==='hombre'&&get('mv-cargando',false);
+if(fallo){genero='mujer';set('mv-genero',genero);set('mv-cargando',false)}
 marcar();
+if(fallo)estado('La voz de hombre no terminó de cargar. Toca el interruptor para reintentar.');
 $('bsay').onclick=()=>say($('txt').textContent);
 $('bflip').onclick=()=>$('big').classList.toggle('flip');
 $('bclose').onclick=()=>$('big').classList.remove('on','flip');

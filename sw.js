@@ -1,7 +1,7 @@
 // Sirve la copia guardada (funciona sin internet) y la actualiza en segundo plano.
 // Los cambios publicados se ven en la siguiente apertura.
-const CACHE = 'mi-voz-v8';
-const FILES = ['./', 'manifest.webmanifest', 'perico-apple-touch-icon.png', 'perico-icon-192.png', 'perico-icon-512.png'];
+const CACHE = 'mi-voz-v9';
+const FILES = ['./', 'manifest.webmanifest', 'voz.js', 'voz/ort.mjs', 'voz/fonemas.js', 'perico-apple-touch-icon.png', 'perico-icon-192.png', 'perico-icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
@@ -16,6 +16,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  // Los archivos grandes de la voz los guarda voz.js una sola vez.
+  if (/\.(onnx|wasm|data)$/.test(url.pathname)) return;
   const key = e.request.mode === 'navigate' ? './' : e.request;
   const fresh = fetch(e.request).then(async r => {
     if (r.ok) await (await caches.open(CACHE)).put(key, r.clone());
