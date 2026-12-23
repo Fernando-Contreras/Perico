@@ -1,6 +1,6 @@
 // Sirve la copia guardada (funciona sin internet) y la actualiza en segundo plano.
 // Los cambios publicados se ven en la siguiente apertura.
-const CACHE = 'mi-voz-v22';
+const CACHE = 'mi-voz-v23';
 const FILES = ['./', 'manifest.webmanifest', 'voz.js', 'perico-boton.svg', 'voz/ort.mjs', 'voz/fonemas.js', 'perico-sol-180.png', 'perico-sol-192.png', 'perico-sol-512.png'];
 
 self.addEventListener('install', e => {

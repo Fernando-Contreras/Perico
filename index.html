@@ -41,7 +41,8 @@ button.p{background:var(--acc);border-color:var(--acc);color:var(--on)}
 .head button{padding:4px 14px;font-size:24px}
 @media (orientation:landscape){main{max-width:none}}
 #list{display:grid;gap:8px}
-#list button{text-align:left;font-weight:500}
+#list button{text-align:left;font-weight:500;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#list button.arrastrando{position:relative;z-index:2;border-color:var(--acc);box-shadow:0 8px 24px rgba(0,0,0,.35)}
 #list.del button{border-color:#c0392b}
 #list.del button::before{content:"✕  ";color:#c0392b}
 #big{position:fixed;inset:0;z-index:9;background:#000;color:#fff;display:none;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
@@ -65,7 +66,7 @@ html.grande main{display:none}
 <div class="row cuatro"><button class="emo" id="show" aria-label="Mostrar grande"><img src="perico-boton.svg" alt=""></button><button class="emo" id="say" aria-label="Decir en voz">🗣️</button><button class="emo" id="save" aria-label="Guardar frase">💾</button><button class="emo" id="clear" aria-label="Borrar texto">🧹</button></div>
 <div class="head"><h2>Mis frases</h2><button id="edit" aria-label="Quitar frases">🗑️</button></div>
 <div id="list"></div>
-<p id="note">Toca una frase para mostrarla en grande. Enter también muestra tu texto.</p>
+<p id="note">Toca una frase para mostrarla en grande; déjala presionada para moverla. Enter también muestra tu texto.</p>
 </main>
 <div id="big">
 <div id="stage"><div id="txt"></div></div>
@@ -90,6 +91,60 @@ function render(){
   $('edit').textContent=del?'✅':'🗑️';
   $('edit').setAttribute('aria-label',del?'Listo':'Quitar frases');
 }
+// Mantener presionada una frase permite arrastrarla para cambiar el orden.
+(()=>{
+  const l=$('list');
+  let b=null,espera,moviendo=false,x0,y0,y,agarre,corrido=0,cuadro,soltada=0;
+  function acomodar(){
+    const arriba=y+scrollY-agarre;
+    // Se mueven las vecinas, no la frase que está bajo el dedo.
+    const centro=arriba+b.offsetHeight/2-scrollY;
+    const medio=e=>{const r=e.getBoundingClientRect();return r.top+r.height/2};
+    while(b.previousElementSibling&&centro<medio(b.previousElementSibling))l.insertBefore(b.previousElementSibling,b.nextElementSibling);
+    while(b.nextElementSibling&&centro>medio(b.nextElementSibling))l.insertBefore(b.nextElementSibling,b);
+    corrido=arriba-(b.getBoundingClientRect().top+scrollY-corrido);
+    b.style.transform=`translateY(${corrido}px) scale(1.03)`;
+  }
+  function rodar(){  // cerca de una orilla, la lista avanza sola
+    const paso=y<90?-8:y>innerHeight-90?8:0;
+    if(paso){scrollBy(0,paso);acomodar()}
+    cuadro=requestAnimationFrame(rodar);
+  }
+  function soltar(e){
+    clearTimeout(espera);
+    if(moviendo){
+      e?.preventDefault();soltada=Date.now();
+      cancelAnimationFrame(cuadro);
+      b.classList.remove('arrastrando');b.style.transform='';
+      phrases=[...l.children].map(x=>x.textContent);set('mv-frases',phrases);
+    }
+    b=null;moviendo=false;corrido=0;
+  }
+  l.addEventListener('touchstart',e=>{
+    if(moviendo)return;
+    clearTimeout(espera);
+    b=e.target.closest('button');
+    if(!b||del||e.touches.length>1){b=null;return}
+    x0=e.touches[0].clientX;y0=y=e.touches[0].clientY;
+    espera=setTimeout(()=>{
+      moviendo=true;corrido=0;
+      agarre=y+scrollY-(b.getBoundingClientRect().top+scrollY);
+      b.classList.add('arrastrando');acomodar();navigator.vibrate?.(15);
+      cuadro=requestAnimationFrame(rodar);
+    },400);
+  },{passive:true});
+  l.addEventListener('touchmove',e=>{
+    if(!b)return;
+    const t=e.touches[0];y=t.clientY;
+    if(moviendo){e.preventDefault();acomodar()}
+    else if(Math.hypot(t.clientX-x0,y-y0)>10){clearTimeout(espera);b=null}  // era para recorrer la lista
+  },{passive:false});
+  l.addEventListener('touchend',soltar,{passive:false});
+  l.addEventListener('touchcancel',soltar);
+  l.addEventListener('contextmenu',e=>e.preventDefault());
+  // Soltar después de arrastrar no cuenta como toque.
+  l.addEventListener('click',e=>{if(Date.now()-soltada<400){e.stopPropagation();e.preventDefault()}},true);
+})();
 // El texto se achica hasta que la palabra más ancha quepa entera: no se parten palabras.
 // Se mide cada palabra porque Safari no siempre reporta el desborde en scrollWidth.
 function fit(){
