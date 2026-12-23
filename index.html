@@ -84,7 +84,7 @@ function render(){
   const l=$('list');l.textContent='';l.className=del?'del':'';
   phrases.forEach((p,i)=>{
     const b=document.createElement('button');b.textContent=p;
-    b.onclick=()=>{if(del){phrases.splice(i,1);set('mv-frases',phrases);render()}else show(p)};
+    b.onclick=()=>{if(del){for(const v in VOCES)window.caches?.open(AUDIOS).then(c=>c.delete(direccion(v,p.trim())));phrases.splice(i,1);set('mv-frases',phrases);render()}else show(p)};
     l.append(b);
   });
   $('edit').textContent=del?'✅':'🗑️';
@@ -145,7 +145,25 @@ const estado=t=>{$('estado').textContent=t};
 // Los audios se preparan antes de tocar "Decir" para que la voz salga al instante.
 const hechos=new Map();
 const clave=(v,t)=>v+'|'+t;
-let haciendo=false,quiero=null,borrador='';
+let haciendo=false,quiero=null,borrador='',bajando=false;
+// Los audios de las frases guardadas se quedan en el teléfono: suenan sin esperar a que cargue la voz.
+const AUDIOS='perico-audio-1';
+const direccion=(v,t)=>'audio/'+v+'/'+encodeURIComponent(t);
+async function recordar(v,t){
+  const datos=hechos.get(clave(v,t));
+  if(!datos||!window.caches||!phrases.some(p=>p.trim()===t))return;
+  try{await (await caches.open(AUDIOS)).put(direccion(v,t),new Response(datos.slice().buffer))}catch(e){}
+}
+async function recuperar(){
+  if(!window.caches)return;
+  try{
+    const c=await caches.open(AUDIOS);
+    for(const v of Object.keys(VOCES))for(const p of phrases){
+      const r=await c.match(direccion(v,p.trim()));
+      if(r)hechos.set(clave(v,p.trim()),new Float32Array(await r.arrayBuffer()));
+    }
+  }catch(e){}
+}
 function siguiente(){
   if(lista!==genero||haciendo)return;
   const t=[quiero?.texto,borrador,...phrases].map(t=>t?.trim()).find(t=>t&&!hechos.has(clave(genero,t)));
@@ -155,7 +173,8 @@ function siguiente(){
 }
 function hecho({voz,texto,audio:datos}){
   haciendo=false;hechos.set(clave(voz,texto),datos||null);
-  if(hechos.size>80)hechos.delete(hechos.keys().next().value);
+  if(hechos.size>120)hechos.delete(hechos.keys().next().value);
+  recordar(voz,texto);
   if(quiero?.voz===voz&&quiero.texto===texto){
     if(quiero.turno===turno){estado('');datos?sonar(datos,voz):decirSistema(texto)}
     quiero=null;
@@ -167,10 +186,10 @@ function abrirMotor(){
   navigator.storage?.persist?.();
   motor=new Worker('voz.js',{type:'module'});
   motor.onmessage=({data:d})=>{
-    if(d.type==='avance')estado(`Descargando las voces… ${d.p} %`);
-    else if(d.type==='bajada'){if(lista===genero||apagada)estado('')}
-    else if(d.type==='sin_bajar'){if(lista===genero)estado('')}  // sin internet: se reintenta otro día
-    else if(d.type==='creando')set('mv-cargando',true);  // por si la app se cierra al cargar
+    if(d.type==='avance'){bajando=true;estado(`Descargando las voces… ${d.p} %`)}
+    else if(d.type==='bajada'){bajando=false;if(lista===genero||apagada)estado('')}
+    else if(d.type==='sin_bajar'){bajando=false;if(lista===genero)estado('')}  // sin internet: se reintenta otro día
+    else if(d.type==='creando'){bajando=false;set('mv-cargando',true)}  // por si la app se cierra al cargar
     else if(d.type==='lista'){lista=d.voz;set('mv-cargando',false);if(d.voz===genero)estado('');siguiente()}
     else if(d.type==='error')falla(d.detalle);
     else if(d.type==='audio'||d.type==='error_frase')hecho(d);
@@ -182,12 +201,13 @@ function cargarVoz(){
   abrirMotor();
   if(!motor||pedida===genero)return;
   pedida=genero;lista=null;quiero=null;haciendo=false;
-  estado('Preparando la voz…');
+  estado('');  // carga en silencio
   motor.postMessage({type:'cargar',voz:genero});
 }
 function falla(detalle){
   console.warn('Voz:',detalle);
-  motor?.terminate();motor=null;lista=pedida=null;haciendo=false;quiero=null;set('mv-cargando',false);
+  if(quiero?.turno===turno)decirSistema(quiero.texto);
+  motor?.terminate();motor=null;bajando=false;lista=pedida=null;haciendo=false;quiero=null;set('mv-cargando',false);
   estado('No se pudo cargar la voz. Se usará la del iPhone.');
 }
 // iPhone solo deja sonar si el audio se activa dentro del toque.
@@ -210,16 +230,20 @@ function callar(){
 function say(text){
   const t=text.trim();
   if(!t)return;
-  callar();cargarVoz();
-  if(motor&&lista===genero){
+  callar();
+  const k=clave(genero,t);
+  if(hechos.get(k)){activarAudio();sonar(hechos.get(k),genero);cargarVoz();return}
+  cargarVoz();
+  // Con la voz ya descargada vale la pena esperar un momento; si no, habla la del iPhone.
+  if(motor&&!bajando){
     activarAudio();
-    const k=clave(genero,t);
-    if(hechos.get(k)){sonar(hechos.get(k),genero);return}
-    hechos.delete(k);quiero={voz:genero,texto:t,turno};estado('Preparando…');siguiente();
+    hechos.delete(k);const pedido=quiero={voz:genero,texto:t,turno};estado('Preparando…');siguiente();
+    if(lista!==genero)setTimeout(()=>{
+      if(quiero===pedido&&pedido.turno===turno&&lista!==genero){quiero=null;estado('');decirSistema(t)}
+    },8000);
     return;
   }
-  // Mientras no esté lista, que no se quede sin hablar.
-  if(motor)estado('La voz aún se está cargando; usé la del iPhone.');
+  if(motor)estado('La voz aún se está descargando; usé la del iPhone.');
   decirSistema(t);
 }
 let volumen=get('mv-volumen',1);
@@ -235,7 +259,7 @@ input.oninput=()=>{
 input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();show(input.value)}};
 $('show').onclick=()=>show(input.value);
 $('say').onclick=()=>say(input.value);
-$('save').onclick=()=>{const t=input.value.trim();if(t&&!phrases.includes(t)){phrases.unshift(t);set('mv-frases',phrases);render();siguiente()}};
+$('save').onclick=()=>{const t=input.value.trim();if(t&&!phrases.includes(t)){phrases.unshift(t);set('mv-frases',phrases);render();for(const v in VOCES)recordar(v,t);siguiente()}};
 $('clear').onclick=()=>{input.value='';set('mv-borrador','');input.focus()};
 $('edit').onclick=()=>{del=!del;render()};
 function marcar(){$('genero').setAttribute('aria-checked',genero==='hombre')}
@@ -252,12 +276,15 @@ $('bclose').onclick=()=>{
 new ResizeObserver(()=>{if($('big').classList.contains('on'))fit()}).observe($('stage'));
 if(window.speechSynthesis)speechSynthesis.getVoices();
 render();
+// Cerrar o salir de la app mientras carga es normal; solo un cierre inesperado deja la marca.
+addEventListener('pagehide',()=>set('mv-cargando',false));
+document.addEventListener('visibilitychange',()=>{if(document.hidden)set('mv-cargando',false)});
 // Las voces se cargan y bajan solas. Si la última vez la app se cerró al cargar, no se insiste.
 if(get('mv-cargando',false)){
-  set('mv-cargando',false);apagada=true;
+  set('mv-cargando',false);apagada=true;recuperar();
   estado('La voz no terminó de cargar; uso la del iPhone. Toca el interruptor para reintentar.');
 }else{
-  cargarVoz();motor?.postMessage({type:'bajar'});
+  recuperar().then(()=>{cargarVoz();motor?.postMessage({type:'bajar'})});
 }
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
