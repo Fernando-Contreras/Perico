@@ -187,6 +187,7 @@ function voz(){
 // Voz del iPhone: solo de respaldo mientras la de la app no esté lista.
 function decirSistema(text){
   if(!window.speechSynthesis)return;
+  speechSynthesis.resume();
   const u=new SpeechSynthesisUtterance(text);u.lang='es-MX';u.volume=volumen;
   const v=voz();
   if(v){u.voice=v;u.lang=v.lang}
@@ -265,13 +266,32 @@ function falla(detalle){
   motor?.terminate();motor=null;bajando=false;lista=pedida=null;haciendo=false;quiero=null;set('mv-cargando',false);
   estado('No se pudo cargar la voz. Se usará la del iPhone.');
 }
-// iPhone solo deja sonar si el audio se activa dentro del toque.
+// iPhone solo deja sonar si el audio se activa dentro del toque. Además, tras salir de la app
+// o dejarla quieta, el audio puede quedar mudo aunque diga que funciona: se abre uno nuevo.
+let ultimoUso=0;
+function soltarAudio(){
+  audio?.close().catch(()=>{});
+  audio=sonando=ganancia=null;
+}
 function activarAudio(){
-  audio||=new (window.AudioContext||window.webkitAudioContext)();
-  if(navigator.audioSession)navigator.audioSession.type='playback';
-  if(audio.state!=='running')audio.resume();
+  if(audio&&(audio.state!=='running'||Date.now()-ultimoUso>20000))soltarAudio();
+  if(!audio){
+    audio=new (window.AudioContext||window.webkitAudioContext)();
+    if(navigator.audioSession)navigator.audioSession.type='playback';
+  }
+  audio.resume().catch(()=>{});
+  ultimoUso=Date.now();
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){callar();quiero=null;estado('');soltarAudio()}});
+addEventListener('pageshow',e=>{if(e.persisted)soltarAudio()});
+// Si el iPhone cerró la voz mientras no se usaba, se arranca otra vez.
+function reiniciarMotor(){
+  motor?.terminate();motor=null;lista=pedida=null;haciendo=false;bajando=false;
+  cargarVoz();
 }
 function sonar(datos,v){
+  if(!audio)return;
+  ultimoUso=Date.now();
   const b=audio.createBuffer(1,datos.length,22050);b.getChannelData(0).set(datos);
   sonando=audio.createBufferSource();sonando.buffer=b;sonando.playbackRate.value=VOCES[v].tono;
   ganancia=audio.createGain();ganancia.gain.value=volumen;
@@ -293,9 +313,13 @@ function say(text){
   if(motor&&!bajando){
     activarAudio();
     hechos.delete(k);const pedido=quiero={voz:genero,texto:t,turno};estado('Preparando…');siguiente();
-    if(lista!==genero)setTimeout(()=>{
-      if(quiero===pedido&&pedido.turno===turno&&lista!==genero){quiero=null;estado('');decirSistema(t)}
-    },8000);
+    // Si no llega a tiempo, habla la del iPhone; si la voz ya estaba lista, es que se cayó.
+    const estabaLista=lista===genero;
+    setTimeout(()=>{
+      if(quiero!==pedido||pedido.turno!==turno)return;
+      quiero=null;estado('');decirSistema(t);
+      if(estabaLista)reiniciarMotor();
+    },8000+t.length*60);
     return;
   }
   if(motor)estado('La voz aún se está descargando; usé la del iPhone.');
