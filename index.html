@@ -38,7 +38,7 @@ button.p{background:var(--acc);border-color:var(--acc);color:var(--on)}
 #vol[hidden]{display:none}
 .head{display:flex;justify-content:space-between;align-items:center;margin:18px 0 8px}
 .head h2{font-size:17px;margin:0}
-.head button{padding:6px 12px}
+.head button{padding:4px 14px;font-size:24px}
 @media (orientation:landscape){main{max-width:none}}
 #list{display:grid;gap:8px}
 #list button{text-align:left;font-weight:500}
@@ -62,8 +62,8 @@ html.grande main{display:none}
 <input id="vol" type="range" min="0" max="100" aria-label="Volumen de la voz" hidden>
 <p id="estado" role="status"></p>
 <textarea id="in" rows="3" placeholder="Escribe aquí…" enterkeyhint="go" aria-label="Tu mensaje"></textarea>
-<div class="row cuatro"><button class="emo" id="show" aria-label="Mostrar grande"><img src="perico-boton.svg" alt=""></button><button class="emo" id="say" aria-label="Decir en voz">🗣️</button><button class="emo" id="save" aria-label="Guardar frase">💾</button><button class="emo" id="clear" aria-label="Borrar">🗑️</button></div>
-<div class="head"><h2>Mis frases</h2><button id="edit">Quitar</button></div>
+<div class="row cuatro"><button class="emo" id="show" aria-label="Mostrar grande"><img src="perico-boton.svg" alt=""></button><button class="emo" id="say" aria-label="Decir en voz">🗣️</button><button class="emo" id="save" aria-label="Guardar frase">💾</button><button class="emo" id="clear" aria-label="Borrar texto">🧹</button></div>
+<div class="head"><h2>Mis frases</h2><button id="edit" aria-label="Quitar frases">🗑️</button></div>
 <div id="list"></div>
 <p id="note">Toca una frase para mostrarla en grande. Enter también muestra tu texto.</p>
 </main>
@@ -87,7 +87,8 @@ function render(){
     b.onclick=()=>{if(del){phrases.splice(i,1);set('mv-frases',phrases);render()}else show(p)};
     l.append(b);
   });
-  $('edit').textContent=del?'Listo':'Quitar';
+  $('edit').textContent=del?'✅':'🗑️';
+  $('edit').setAttribute('aria-label',del?'Listo':'Quitar frases');
 }
 // El texto se achica hasta que la palabra más ancha quepa entera: no se parten palabras.
 // Se mide cada palabra porque Safari no siempre reporta el desborde en scrollWidth.
