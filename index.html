@@ -46,6 +46,8 @@ button.p{background:var(--acc);border-color:var(--acc);color:var(--on)}
 #list.del button::before{content:"✕  ";color:#c0392b}
 #big{position:fixed;inset:0;z-index:9;background:#000;color:#fff;display:none;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 #big.on{display:flex}
+html.grande,html.grande body{background:#000}
+html.grande main{display:none}
 #stage{flex:1;min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;padding:12px;overflow:auto}
 #txt{width:100%;min-width:0;margin:auto;text-align:center;font-weight:800;line-height:1.1;white-space:pre-wrap;overflow-wrap:break-word}
 #big.flip #stage{transform:rotate(180deg)}
@@ -102,6 +104,7 @@ function fit(){
   // Solo algo que no cabe ni con la letra mínima (un enlace, por ejemplo) se puede partir.
   palabras.forEach(p=>{if(p.offsetWidth>ancho)p.style.whiteSpace=''});
 }
+let dondeEstaba=0;
 function show(text){
   if(!text.trim())return;
   input.blur();
@@ -110,6 +113,8 @@ function show(text){
     if(i%2)return x;
     const p=document.createElement('span');p.textContent=x;return p;
   }));
+  if(!$('big').classList.contains('on'))dondeEstaba=scrollY;
+  document.documentElement.classList.add('grande');scrollTo(0,0);
   $('big').classList.add('on');
   requestAnimationFrame(fit);
 }
@@ -210,7 +215,11 @@ marcar();
 if(fallo)estado('La voz de hombre no terminó de cargar. Toca el interruptor para reintentar.');
 $('bsay').onclick=()=>say($('txt').textContent);
 $('bflip').onclick=()=>$('big').classList.toggle('flip');
-$('bclose').onclick=()=>$('big').classList.remove('on','flip');
+$('bclose').onclick=()=>{
+  $('big').classList.remove('on','flip');
+  document.documentElement.classList.remove('grande');
+  scrollTo(0,dondeEstaba);  // la lista queda donde estaba
+};
 // Se reajusta cuando el área ya cambió de tamaño (al girar el teléfono).
 new ResizeObserver(()=>{if($('big').classList.contains('on'))fit()}).observe($('stage'));
 if(window.speechSynthesis)speechSynthesis.getVoices();
