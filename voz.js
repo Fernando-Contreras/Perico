@@ -1,9 +1,10 @@
-// Voz de hombre: se genera dentro del teléfono (Piper). Corre aparte para no trabar la pantalla.
+// Las dos voces se generan dentro del teléfono (Piper). Corre aparte para no trabar la pantalla.
 import * as ort from './voz/ort.mjs';
 import createPiperPhonemize from './voz/fonemas.js';
 
-const CACHE = 'perico-voz-1';  // Aparte del caché de la app, para no volver a descargar la voz.
-const ARCHIVOS = { 'hombre.onnx': 63, 'ort.wasm': 15, 'fonemas.wasm': 1, 'fonemas.data': 1 };  // MB aprox.
+const CACHE = 'perico-voz-1';  // Aparte del caché de la app, para no volver a descargar las voces.
+const COMUNES = ['ort.wasm', 'fonemas.wasm', 'fonemas.data'];
+const MB = { 'mujer.onnx': 60, 'hombre.onnx': 60, 'ort.wasm': 14, 'fonemas.wasm': 1, 'fonemas.data': 1 };
 
 // Deja el archivo guardado en el teléfono y devuelve su respuesta.
 async function bajar(nombre, avance) {
@@ -25,37 +26,49 @@ async function bajar(nombre, avance) {
   return new Response(blob);
 }
 
-let bajada, listo;
-function descargar() {
-  return bajada ||= (async () => {
-    const total = Object.values(ARCHIVOS).reduce((a, b) => a + b) * 1048576;
-    let van = 0, ultimo = -1;
-    const avance = n => {
-      van += n;
-      const p = Math.min(99, Math.floor(van / total * 100));
-      if (p !== ultimo) postMessage({ type: 'avance', p: ultimo = p });
-    };
-    for (const n of Object.keys(ARCHIVOS)) await bajar(n, avance);
-  })().catch(e => { bajada = undefined; throw e; });
+// Avance de la descarga, contando lo que ya estaba guardado.
+const van = {}, enCurso = {};
+let ultimo = -1;
+function avisar() {
+  const total = Object.values(MB).reduce((a, b) => a + b);
+  const p = Math.min(99, Math.floor(Object.values(van).reduce((a, b) => a + b, 0) / total * 100));
+  if (p !== ultimo) postMessage({ type: 'avance', p: ultimo = p });
+}
+function descargar(nombre) {
+  return enCurso[nombre] ||= (async () => {
+    let bytes = 0, nuevo = false;
+    await bajar(nombre, n => { nuevo = true; bytes += n; van[nombre] = Math.min(MB[nombre], bytes / 1048576); avisar(); });
+    van[nombre] = MB[nombre];
+    if (nuevo) avisar();
+  })().catch(e => { delete enCurso[nombre]; delete van[nombre]; throw e; });
 }
 
-async function cargar() {
-  await descargar();
-  const b = {};
-  for (const n of Object.keys(ARCHIVOS)) b[n] = await (await bajar(n)).arrayBuffer();
+// Solo una voz en memoria a la vez.
+let actual = null;
+const comunes = {};
+async function cargar(voz) {
+  if (actual?.voz === voz) return actual.sesion;
+  const modelo = voz + '.onnx';
+  for (const n of [...COMUNES, modelo]) await descargar(n);
+  for (const n of COMUNES) comunes[n] ||= await (await bajar(n)).arrayBuffer();
+  await actual?.sesion.release();
+  actual = null;
+  postMessage({ type: 'creando' });
   ort.env.wasm.numThreads = 1;
-  ort.env.wasm.wasmBinary = b['ort.wasm'];
-  const sesion = await ort.InferenceSession.create(b['hombre.onnx'], { executionProviders: ['wasm'] });
-  return { sesion, b };
+  ort.env.wasm.wasmBinary = comunes['ort.wasm'];
+  const datos = await (await bajar(modelo)).arrayBuffer();
+  const sesion = await ort.InferenceSession.create(datos, { executionProviders: ['wasm'] });
+  actual = { voz, sesion };
+  return sesion;
 }
 
-async function fonemas(texto, b) {
+async function fonemas(texto) {
   let ids, error = '';
   const m = await createPiperPhonemize({
     print: l => { ids = JSON.parse(l).phoneme_ids; },
     printErr: l => { error += l + '\n'; },
-    wasmBinary: b['fonemas.wasm'],
-    getPreloadedPackage: () => b['fonemas.data'],
+    wasmBinary: comunes['fonemas.wasm'],
+    getPreloadedPackage: () => comunes['fonemas.data'],
   });
   // es-419: pronunciación latinoamericana
   m.callMain(['-l', 'es-419', '--input', JSON.stringify([{ text: texto }]), '--espeak_data', '/espeak-ng-data']);
@@ -63,30 +76,35 @@ async function fonemas(texto, b) {
   return ids;
 }
 
-onmessage = async ({ data: { type, texto, largo } }) => {
-  if (type === 'bajar') {
-    try { await descargar(); postMessage({ type: 'bajada' }); }
-    catch (e) { postMessage({ type: 'sin_bajar', detalle: String(e) }); }
-    return;
-  }
-  let motor;
+async function atender({ type, voz, texto, largo }) {
+  let sesion;
   try {
-    motor = await (listo ||= cargar());
+    sesion = await cargar(voz);
   } catch (e) {
-    listo = undefined;
     return postMessage({ type: 'error', detalle: String(e) });
   }
-  if (type === 'cargar') return postMessage({ type: 'lista' });
+  if (type === 'cargar') return postMessage({ type: 'lista', voz });
   try {
-    const ids = await fonemas(texto, motor.b);
-    const salida = await motor.sesion.run({
+    const ids = await fonemas(texto);
+    const salida = await sesion.run({
       input: new ort.Tensor('int64', BigInt64Array.from(ids, BigInt), [1, ids.length]),
       input_lengths: new ort.Tensor('int64', BigInt64Array.of(BigInt(ids.length)), [1]),
       scales: new ort.Tensor('float32', Float32Array.of(0.667, largo, 0.8), [3]),
     });
     const audio = Float32Array.from(salida.output.data);
-    postMessage({ type: 'audio', texto, audio }, [audio.buffer]);
+    postMessage({ type: 'audio', voz, texto, audio }, [audio.buffer]);
   } catch (e) {
-    postMessage({ type: 'error_frase', texto, detalle: String(e) });
+    postMessage({ type: 'error_frase', voz, texto, detalle: String(e) });
+  }
+}
+
+let cola = Promise.resolve();
+onmessage = async ({ data }) => {
+  if (data.type !== 'bajar') { cola = cola.then(() => atender(data)); return; }
+  try {
+    for (const n of Object.keys(MB)) await descargar(n);
+    postMessage({ type: 'bajada' });
+  } catch (e) {
+    postMessage({ type: 'sin_bajar', detalle: String(e) });
   }
 };

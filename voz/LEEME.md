@@ -1,5 +1,6 @@
-# Voz de hombre (funciona dentro del teléfono)
+# Voces (funcionan dentro del teléfono)
 
+- `mujer.onnx`: voz "claude" de Piper (es_MX, Apache-2.0).
 - `hombre.onnx`: voz "davefx" de Piper (es_ES, datos CC0), usada con pronunciación es-419.
   https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models
 - `fonemas.*`: espeak-ng + piper-phonemize compilados a WebAssembly, del paquete npm

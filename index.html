@@ -128,7 +128,8 @@ function voz(){
   const mejor=l=>l.find(v=>/premium|enhanced|mejorada/i.test(v.name+v.voiceURI))||l[0];
   return mejor(mx.filter(v=>/paulina/i.test(v.name)))||mejor(mx)||de('es-US')[0];
 }
-function decirMujer(text){
+// Voz del iPhone: solo de respaldo mientras la de la app no esté lista.
+function decirSistema(text){
   if(!window.speechSynthesis)return;
   const u=new SpeechSynthesisUtterance(text);u.lang='es-MX';u.volume=volumen;
   const v=voz();
@@ -136,25 +137,26 @@ function decirMujer(text){
   speechSynthesis.cancel();speechSynthesis.speak(u);
 }
 
-// Voz de hombre (voz.js). TONO<1 la hace más grave; LENTO la compensa en duración.
-const TONO=2**(-2/12),LENTO=1.1;
-let motor,lista=false,pedida=false,turno=0,audio,sonando,ganancia;
+// Voces de la app (voz.js). tono<1 la hace más grave; lento la compensa en duración.
+const VOCES={mujer:{tono:1,lento:1.1},hombre:{tono:2**(-2/12),lento:1.1}};
+let motor,lista=null,pedida=null,apagada=false,turno=0,audio,sonando,ganancia;
 const estado=t=>{$('estado').textContent=t};
 // Los audios se preparan antes de tocar "Decir" para que la voz salga al instante.
 const hechos=new Map();
-let haciendo=null,quiero=null,borrador='';
+const clave=(v,t)=>v+'|'+t;
+let haciendo=false,quiero=null,borrador='';
 function siguiente(){
-  if(!lista||haciendo!==null)return;
-  const t=[quiero?.texto,borrador,...phrases].find(t=>t&&!hechos.has(t.trim()));
+  if(lista!==genero||haciendo)return;
+  const t=[quiero?.texto,borrador,...phrases].map(t=>t?.trim()).find(t=>t&&!hechos.has(clave(genero,t)));
   if(t===undefined)return;
-  haciendo=t.trim();
-  motor.postMessage({type:'decir',texto:haciendo,largo:LENTO*TONO});
+  haciendo=true;
+  motor.postMessage({type:'decir',voz:genero,texto:t,largo:VOCES[genero].lento*VOCES[genero].tono});
 }
-function hecho(texto,datos){
-  haciendo=null;hechos.set(texto,datos);
+function hecho({voz,texto,audio:datos}){
+  haciendo=false;hechos.set(clave(voz,texto),datos||null);
   if(hechos.size>80)hechos.delete(hechos.keys().next().value);
-  if(quiero?.texto===texto){
-    if(quiero.turno===turno){estado('');datos?sonar(datos):decirMujer(texto)}
+  if(quiero?.voz===voz&&quiero.texto===texto){
+    if(quiero.turno===turno){estado('');datos?sonar(datos,voz):decirSistema(texto)}
     quiero=null;
   }
   setTimeout(siguiente,30);
@@ -164,28 +166,28 @@ function abrirMotor(){
   navigator.storage?.persist?.();
   motor=new Worker('voz.js',{type:'module'});
   motor.onmessage=({data:d})=>{
-    if(d.type==='avance')estado(`Descargando la voz de hombre… ${d.p} %`);
-    else if(d.type==='bajada'){if(!pedida)estado('')}
-    else if(d.type==='sin_bajar'){if(!pedida)estado('')}  // sin internet: se reintenta otro día
-    else if(d.type==='lista'){lista=true;set('mv-cargando',false);estado('');siguiente()}
+    if(d.type==='avance')estado(`Descargando las voces… ${d.p} %`);
+    else if(d.type==='bajada'){if(lista===genero||apagada)estado('')}
+    else if(d.type==='sin_bajar'){if(lista===genero)estado('')}  // sin internet: se reintenta otro día
+    else if(d.type==='creando')set('mv-cargando',true);  // por si la app se cierra al cargar
+    else if(d.type==='lista'){lista=d.voz;set('mv-cargando',false);if(d.voz===genero)estado('');siguiente()}
     else if(d.type==='error')falla(d.detalle);
-    else if(d.type==='audio')hecho(d.texto,d.audio);
-    else if(d.type==='error_frase')hecho(d.texto,null);
+    else if(d.type==='audio'||d.type==='error_frase')hecho(d);
   };
   motor.onerror=e=>falla(e.message);
 }
-function cargarHombre(){
+function cargarVoz(){
+  if(apagada)return;
   abrirMotor();
-  if(!motor||pedida)return;
-  pedida=true;
-  estado('Preparando la voz de hombre…');
-  set('mv-cargando',true);  // si la app se cierra cargando, al volver se usa la de mujer
-  motor.postMessage({type:'cargar'});
+  if(!motor||pedida===genero)return;
+  pedida=genero;lista=null;quiero=null;haciendo=false;
+  estado('Preparando la voz…');
+  motor.postMessage({type:'cargar',voz:genero});
 }
 function falla(detalle){
-  console.warn('Voz de hombre:',detalle);
-  motor?.terminate();motor=null;lista=pedida=false;haciendo=quiero=null;set('mv-cargando',false);
-  estado(genero==='hombre'?'No se pudo cargar la voz de hombre. Se usará la de mujer.':'');
+  console.warn('Voz:',detalle);
+  motor?.terminate();motor=null;lista=pedida=null;haciendo=false;quiero=null;set('mv-cargando',false);
+  estado('No se pudo cargar la voz. Se usará la del iPhone.');
 }
 // iPhone solo deja sonar si el audio se activa dentro del toque.
 function activarAudio(){
@@ -193,9 +195,9 @@ function activarAudio(){
   if(navigator.audioSession)navigator.audioSession.type='playback';
   if(audio.state!=='running')audio.resume();
 }
-function sonar(datos){
+function sonar(datos,v){
   const b=audio.createBuffer(1,datos.length,22050);b.getChannelData(0).set(datos);
-  sonando=audio.createBufferSource();sonando.buffer=b;sonando.playbackRate.value=TONO;
+  sonando=audio.createBufferSource();sonando.buffer=b;sonando.playbackRate.value=VOCES[v].tono;
   ganancia=audio.createGain();ganancia.gain.value=volumen;
   sonando.connect(ganancia).connect(audio.destination);sonando.start();
 }
@@ -205,21 +207,19 @@ function callar(){
   window.speechSynthesis?.cancel();
 }
 function say(text){
-  if(!text.trim())return;
-  callar();
-  if(genero==='hombre'){
-    cargarHombre();
-    if(lista){
-      activarAudio();
-      const t=text.trim();
-      if(hechos.get(t)){sonar(hechos.get(t));return}
-      hechos.delete(t);quiero={texto:t,turno};estado('Preparando…');siguiente();
-      return;
-    }
-    // Mientras no esté lista, que no se quede sin hablar.
-    if(motor)estado('La voz de hombre aún se está cargando; usé la de mujer.');
+  const t=text.trim();
+  if(!t)return;
+  callar();cargarVoz();
+  if(motor&&lista===genero){
+    activarAudio();
+    const k=clave(genero,t);
+    if(hechos.get(k)){sonar(hechos.get(k),genero);return}
+    hechos.delete(k);quiero={voz:genero,texto:t,turno};estado('Preparando…');siguiente();
+    return;
   }
-  decirMujer(text);
+  // Mientras no esté lista, que no se quede sin hablar.
+  if(motor)estado('La voz aún se está cargando; usé la del iPhone.');
+  decirSistema(t);
 }
 let volumen=get('mv-volumen',1);
 function pintarVolumen(){$('bvol').textContent=volumen===0?'🔇':volumen<.34?'🔈':volumen<.67?'🔉':'🔊'}
@@ -237,15 +237,9 @@ $('say').onclick=()=>say(input.value);
 $('save').onclick=()=>{const t=input.value.trim();if(t&&!phrases.includes(t)){phrases.unshift(t);set('mv-frases',phrases);render();siguiente()}};
 $('clear').onclick=()=>{input.value='';set('mv-borrador','');input.focus()};
 $('edit').onclick=()=>{del=!del;render()};
-function marcar(){
-  $('genero').setAttribute('aria-checked',genero==='hombre');
-  if(genero==='hombre')cargarHombre();else estado('');
-}
-$('genero').onclick=()=>{genero=genero==='hombre'?'mujer':'hombre';set('mv-genero',genero);marcar()};
-const fallo=genero==='hombre'&&get('mv-cargando',false);
-if(fallo){genero='mujer';set('mv-genero',genero);set('mv-cargando',false)}
+function marcar(){$('genero').setAttribute('aria-checked',genero==='hombre')}
+$('genero').onclick=()=>{genero=genero==='hombre'?'mujer':'hombre';set('mv-genero',genero);apagada=false;marcar();cargarVoz()};
 marcar();
-if(fallo)estado('La voz de hombre no terminó de cargar. Toca el interruptor para reintentar.');
 $('bsay').onclick=()=>say($('txt').textContent);
 $('bflip').onclick=()=>$('big').classList.toggle('flip');
 $('bclose').onclick=()=>{
@@ -257,8 +251,13 @@ $('bclose').onclick=()=>{
 new ResizeObserver(()=>{if($('big').classList.contains('on'))fit()}).observe($('stage'));
 if(window.speechSynthesis)speechSynthesis.getVoices();
 render();
-// La voz de hombre se baja sola, aunque esté elegida la de mujer.
-if(genero!=='hombre'){abrirMotor();motor?.postMessage({type:'bajar'})}
+// Las voces se cargan y bajan solas. Si la última vez la app se cerró al cargar, no se insiste.
+if(get('mv-cargando',false)){
+  set('mv-cargando',false);apagada=true;
+  estado('La voz no terminó de cargar; uso la del iPhone. Toca el interruptor para reintentar.');
+}else{
+  cargarVoz();motor?.postMessage({type:'bajar'});
+}
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script>
 </body>
