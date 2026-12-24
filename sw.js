@@ -1,7 +1,7 @@
 // Sirve la copia guardada (funciona sin internet) y la actualiza en segundo plano.
 // Los cambios publicados se ven en la siguiente apertura.
-const CACHE = 'mi-voz-v25';
-const FILES = ['./', 'manifest.webmanifest', 'voz.js', 'perico-boton.svg', 'voz/ort.mjs', 'voz/fonemas.js', 'perico-sol-180.png', 'perico-sol-192.png', 'perico-sol-512.png'];
+const CACHE = 'mi-voz-v26';
+const FILES = ['./', 'manifest.webmanifest', 'voz.js', 'perico-boton.svg', 'voz/ort.mjs', 'voz/fonemas.js', 'perico-sol-180.png', 'perico-sol-192.png', 'perico-sol-512.png', 'perico-tab.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
