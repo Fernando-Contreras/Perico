@@ -144,20 +144,23 @@ function render(){
   // Soltar después de arrastrar no cuenta como toque.
   l.addEventListener('click',e=>{if(Date.now()-soltada<400){e.stopPropagation();e.preventDefault()}},true);
 })();
-// El texto se achica hasta que la palabra más ancha quepa entera: no se parten palabras.
+// El texto se achica hasta que todo quepa en la pantalla, sin scroll. No se parten palabras.
 // Se mide cada palabra porque Safari no siempre reporta el desborde en scrollWidth.
 function fit(){
-  const s=$('stage'),t=$('txt'),palabras=[...t.children];let lo=20,hi=400;
+  const s=$('stage'),t=$('txt'),palabras=[...t.children];
+  const ancho=s.clientWidth-24,alto=s.clientHeight-24;
+  const cabe=()=>t.scrollHeight<=alto&&palabras.every(p=>p.offsetWidth<=ancho);
+  const buscar=(lo,hi)=>{
+    while(lo<hi){
+      const m=Math.ceil((lo+hi)/2);t.style.fontSize=m+'px';
+      if(cabe())lo=m;else hi=m-1;
+    }
+    t.style.fontSize=lo+'px';
+  };
   palabras.forEach(p=>p.style.whiteSpace='nowrap');
-  const ancho=s.clientWidth-24;
-  const cabe=()=>t.scrollHeight<=s.clientHeight-24&&palabras.every(p=>p.offsetWidth<=ancho);
-  while(lo<hi){
-    const m=Math.ceil((lo+hi)/2);t.style.fontSize=m+'px';
-    if(cabe())lo=m;else hi=m-1;
-  }
-  t.style.fontSize=lo+'px';
-  // Solo algo que no cabe ni con la letra mínima (un enlace, por ejemplo) se puede partir.
-  palabras.forEach(p=>{if(p.offsetWidth>ancho)p.style.whiteSpace=''});
+  buscar(20,400);
+  // Si ni con 20 px cabe (texto larguísimo o un enlace), se permite partir palabras y achicar más.
+  if(!cabe()){palabras.forEach(p=>p.style.whiteSpace='');buscar(1,20)}
 }
 let dondeEstaba=0;
 function show(text){
