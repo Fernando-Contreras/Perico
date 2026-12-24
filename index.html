@@ -159,8 +159,8 @@ function fit(){
   };
   palabras.forEach(p=>p.style.whiteSpace='nowrap');
   buscar(20,400);
-  // Si ni con 20 px cabe (texto larguísimo o un enlace), se permite partir palabras y achicar más.
-  if(!cabe()){palabras.forEach(p=>p.style.whiteSpace='');buscar(1,20)}
+  // Si ni con 20 px cabe (texto larguísimo o un enlace), se parten palabras y se usa la letra más grande que quepa.
+  if(!cabe()){palabras.forEach(p=>p.style.whiteSpace='');buscar(1,400)}
 }
 let dondeEstaba=0;
 function show(text){
