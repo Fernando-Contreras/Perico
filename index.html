@@ -350,6 +350,7 @@ $('bclose').onclick=()=>{
   document.documentElement.classList.remove('grande');
   scrollTo(0,dondeEstaba);  // la lista queda donde estaba
 };
+addEventListener('keydown',e=>{if(e.key==='Escape'&&$('big').classList.contains('on'))$('bclose').click()});
 // Se reajusta cuando el área ya cambió de tamaño (al girar el teléfono).
 new ResizeObserver(()=>{if($('big').classList.contains('on'))fit()}).observe($('stage'));
 if(window.speechSynthesis)speechSynthesis.getVoices();
