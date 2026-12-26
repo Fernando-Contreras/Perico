@@ -20,12 +20,9 @@ textarea,input{width:100%;font:inherit;font-size:22px;color:var(--fg);background
 button{font:inherit;font-weight:600;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;touch-action:manipulation}
 button.p{background:var(--acc);border-color:var(--acc);color:var(--on)}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
-#genero{display:flex;align-items:center;gap:12px;margin:0 auto;padding:8px 16px;border:0;background:none;font-size:32px}
-#genero i{width:64px;height:36px;border-radius:18px;background:var(--acc);position:relative}
-#genero i::after{content:"";position:absolute;top:3px;left:3px;width:30px;height:30px;border-radius:50%;background:#fff;transition:transform .15s}
-#genero[aria-checked=true] i::after{transform:translateX(28px)}
-#genero span{opacity:.35}
-#genero[aria-checked=false] span:first-child,#genero[aria-checked=true] span:last-child{opacity:1}
+#genero{display:flex;gap:4px;margin:0 auto 8px;padding:4px;border:1px solid var(--line);border-radius:28px;background:var(--card)}
+#genero button{width:60px;padding:4px 0;border:0;border-radius:24px;background:none;font-size:30px;line-height:1.3;opacity:.4}
+#genero button[aria-checked=true]{background:var(--acc);opacity:1}
 #estado{text-align:center;font-size:15px;margin:0 0 8px;opacity:.75}
 #estado:empty{display:none}
 .emo img{width:46px;height:46px;display:block;margin:-5px auto}
@@ -58,7 +55,7 @@ html.grande main{display:none}
 </head>
 <body>
 <main>
-<div class="arriba"><button id="genero" role="switch" aria-label="Voz de hombre"><span aria-hidden="true">👩</span><i></i><span aria-hidden="true">👨</span></button><button id="bvol" aria-label="Volumen" aria-expanded="false">🔊</button></div>
+<div class="arriba"><div id="genero" role="radiogroup" aria-label="Voz"><button role="radio" data-voz="perico" aria-label="Voz de perico" aria-checked="false">🦜</button><button role="radio" data-voz="mujer" aria-label="Voz de mujer" aria-checked="false">👩</button><button role="radio" data-voz="hombre" aria-label="Voz de hombre" aria-checked="false">👨</button></div><button id="bvol" aria-label="Volumen" aria-expanded="false">🔊</button></div>
 <input id="vol" type="range" min="0" max="100" aria-label="Volumen de la voz" hidden>
 <p id="estado" role="status"></p>
 <textarea id="in" rows="3" placeholder="Escribe aquí…" enterkeyhint="go" aria-label="Tu mensaje"></textarea>
@@ -178,7 +175,9 @@ function show(text){
 }
 // Evita las voces robóticas y de broma de Apple; prefiere Paulina (es-MX).
 const rara=v=>/eloquence|speech\.synthesis\.voice/i.test(v.voiceURI)||/^(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley)\b/.test(v.name);
-let genero=get('mv-genero','mujer');
+let genero=get('mv-genero','perico');
+// El perico estrena como voz predeterminada, una sola vez; después se respeta lo que se elija.
+if(!get('mv-perico',false)){genero='perico';set('mv-genero',genero);set('mv-perico',true)}
 function voz(){
   const buenas=speechSynthesis.getVoices().filter(v=>!rara(v)&&!/^(Juan|Jorge|Carlos|Diego)\b/.test(v.name));
   const de=l=>buenas.filter(v=>v.lang.replace('_','-')===l);
@@ -193,11 +192,13 @@ function decirSistema(text){
   const u=new SpeechSynthesisUtterance(text);u.lang='es-MX';u.volume=volumen;
   const v=voz();
   if(v){u.voice=v;u.lang=v.lang}
+  if(genero==='perico'){u.pitch=1.8;u.rate=1.1}
   speechSynthesis.cancel();speechSynthesis.speak(u);
 }
 
 // Voces de la app (voz.js). tono<1 la hace más grave; lento la compensa en duración.
-const VOCES={mujer:{tono:1,lento:1.1},hombre:{tono:2**(-2/12),lento:1.1}};
+// El perico usa el modelo de mujer: más agudo y con un gorjeo (trino).
+const VOCES={perico:{modelo:'mujer',tono:1.4,lento:1.15,trino:.06},mujer:{modelo:'mujer',tono:1,lento:1.1},hombre:{modelo:'hombre',tono:2**(-2/12),lento:1.1}};
 let motor,lista=null,pedida=null,apagada=false,turno=0,audio,sonando,ganancia;
 const estado=t=>{$('estado').textContent=t};
 // Los audios se preparan antes de tocar "Decir" para que la voz salga al instante.
@@ -223,13 +224,13 @@ async function recuperar(){
   }catch(e){}
 }
 function siguiente(){
-  if(lista!==genero||haciendo)return;
+  if(lista!==VOCES[genero].modelo||haciendo)return;
   const t=[quiero?.texto,borrador,...phrases].map(t=>t?.trim()).find(t=>t&&!hechos.has(clave(genero,t)));
   if(t===undefined)return;
   haciendo=true;
-  motor.postMessage({type:'decir',voz:genero,texto:t,largo:VOCES[genero].lento*VOCES[genero].tono});
+  motor.postMessage({type:'decir',voz:VOCES[genero].modelo,de:genero,texto:t,largo:VOCES[genero].lento*VOCES[genero].tono});
 }
-function hecho({voz,texto,audio:datos}){
+function hecho({de:voz,texto,audio:datos}){
   haciendo=false;hechos.set(clave(voz,texto),datos||null);
   if(hechos.size>120)hechos.delete(hechos.keys().next().value);
   recordar(voz,texto);
@@ -245,10 +246,10 @@ function abrirMotor(){
   motor=new Worker('voz.js',{type:'module'});
   motor.onmessage=({data:d})=>{
     if(d.type==='avance'){bajando=true;estado(`Descargando las voces… ${d.p} %`)}
-    else if(d.type==='bajada'){bajando=false;if(lista===genero||apagada)estado('')}
-    else if(d.type==='sin_bajar'){bajando=false;if(lista===genero)estado('')}  // sin internet: se reintenta otro día
+    else if(d.type==='bajada'){bajando=false;if(lista===VOCES[genero].modelo||apagada)estado('')}
+    else if(d.type==='sin_bajar'){bajando=false;if(lista===VOCES[genero].modelo)estado('')}  // sin internet: se reintenta otro día
     else if(d.type==='creando'){bajando=false;set('mv-cargando',true)}  // por si la app se cierra al cargar
-    else if(d.type==='lista'){lista=d.voz;set('mv-cargando',false);if(d.voz===genero)estado('');siguiente()}
+    else if(d.type==='lista'){lista=d.voz;set('mv-cargando',false);if(d.voz===VOCES[genero].modelo)estado('');siguiente()}
     else if(d.type==='error')falla(d.detalle);
     else if(d.type==='audio'||d.type==='error_frase')hecho(d);
   };
@@ -257,10 +258,12 @@ function abrirMotor(){
 function cargarVoz(){
   if(apagada)return;
   abrirMotor();
-  if(!motor||pedida===genero)return;
-  pedida=genero;lista=null;quiero=null;haciendo=false;
+  const modelo=VOCES[genero].modelo;
+  if(!motor)return;
+  if(pedida===modelo){siguiente();return}
+  pedida=modelo;lista=null;quiero=null;haciendo=false;
   estado('');  // carga en silencio
-  motor.postMessage({type:'cargar',voz:genero});
+  motor.postMessage({type:'cargar',voz:modelo});
 }
 function falla(detalle){
   console.warn('Voz:',detalle);
@@ -297,7 +300,14 @@ function sonar(datos,v){
   const b=audio.createBuffer(1,datos.length,22050);b.getChannelData(0).set(datos);
   sonando=audio.createBufferSource();sonando.buffer=b;sonando.playbackRate.value=VOCES[v].tono;
   ganancia=audio.createGain();ganancia.gain.value=volumen;
-  sonando.connect(ganancia).connect(audio.destination);sonando.start();
+  sonando.connect(ganancia).connect(audio.destination);
+  if(VOCES[v].trino){
+    const onda=audio.createOscillator(),fondo=audio.createGain();
+    onda.frequency.value=13;fondo.gain.value=VOCES[v].trino;
+    onda.connect(fondo).connect(sonando.playbackRate);onda.start();
+    sonando.onended=()=>onda.stop();
+  }
+  sonando.start();
 }
 function callar(){
   turno++;
@@ -316,7 +326,7 @@ function say(text){
     activarAudio();
     hechos.delete(k);const pedido=quiero={voz:genero,texto:t,turno};estado('Preparando…');siguiente();
     // Si no llega a tiempo, habla la del iPhone; si la voz ya estaba lista, es que se cayó.
-    const estabaLista=lista===genero;
+    const estabaLista=lista===VOCES[genero].modelo;
     setTimeout(()=>{
       if(quiero!==pedido||pedido.turno!==turno)return;
       quiero=null;estado('');decirSistema(t);
@@ -343,8 +353,12 @@ $('say').onclick=()=>say(input.value);
 $('save').onclick=()=>{const t=input.value.trim();if(t&&!phrases.includes(t)){phrases.unshift(t);set('mv-frases',phrases);render();for(const v in VOCES)recordar(v,t);siguiente()}};
 $('clear').onclick=()=>{input.value='';set('mv-borrador','');input.focus()};
 $('edit').onclick=()=>{del=!del;render()};
-function marcar(){$('genero').setAttribute('aria-checked',genero==='hombre')}
-$('genero').onclick=()=>{genero=genero==='hombre'?'mujer':'hombre';set('mv-genero',genero);apagada=false;marcar();cargarVoz()};
+function marcar(){for(const b of $('genero').children)b.setAttribute('aria-checked',b.dataset.voz===genero)}
+$('genero').onclick=e=>{
+  const v=e.target.dataset.voz;
+  if(!v)return;
+  callar();quiero=null;estado('');genero=v;set('mv-genero',v);apagada=false;marcar();cargarVoz();
+};
 marcar();
 $('bsay').onclick=()=>say($('txt').textContent);
 $('bflip').onclick=()=>$('big').classList.toggle('flip');
