@@ -198,7 +198,9 @@ function decirSistema(text){
 
 // Voces de la app (voz.js). tono<1 la hace más grave; lento la compensa en duración.
 // El perico usa el modelo de mujer: más agudo y con un gorjeo (trino).
-const VOCES={perico:{modelo:'mujer',tono:1.4,lento:1.15,trino:.06},mujer:{modelo:'mujer',tono:1,lento:1.1},hombre:{modelo:'hombre',tono:2**(-2/12),lento:1.1}};
+const VOCES={perico:{modelo:'mujer',tono:1.4,lento:1.15,trino:.06},mujer:{modelo:'mujer',tono:1,lento:1.1},
+  // Hombre, estilo Loquendo: poca variación (ruido, ritmo) para una entonación plana.
+  hombre:{modelo:'hombre',tono:1,lento:.95,ruido:.25,ritmo:.3}};
 let motor,lista=null,pedida=null,apagada=false,turno=0,audio,sonando,ganancia;
 const estado=t=>{$('estado').textContent=t};
 // Los audios se preparan antes de tocar "Decir" para que la voz salga al instante.
@@ -206,7 +208,8 @@ const hechos=new Map();
 const clave=(v,t)=>v+'|'+t;
 let haciendo=false,quiero=null,borrador='',bajando=false;
 // Los audios de las frases guardadas se quedan en el teléfono: suenan sin esperar a que cargue la voz.
-const AUDIOS='perico-audio-1';
+const AUDIOS='perico-audio-2';
+window.caches?.delete('perico-audio-1');  // audios grabados con la voz anterior
 const direccion=(v,t)=>'audio/'+v+'/'+encodeURIComponent(t);
 async function recordar(v,t){
   const datos=hechos.get(clave(v,t));
@@ -228,7 +231,7 @@ function siguiente(){
   const t=[quiero?.texto,borrador,...phrases].map(t=>t?.trim()).find(t=>t&&!hechos.has(clave(genero,t)));
   if(t===undefined)return;
   haciendo=true;
-  motor.postMessage({type:'decir',voz:VOCES[genero].modelo,de:genero,texto:t,largo:VOCES[genero].lento*VOCES[genero].tono});
+  motor.postMessage({type:'decir',voz:VOCES[genero].modelo,de:genero,texto:t,largo:VOCES[genero].lento*VOCES[genero].tono,ruido:VOCES[genero].ruido,ritmo:VOCES[genero].ritmo});
 }
 function hecho({de:voz,texto,audio:datos}){
   haciendo=false;hechos.set(clave(voz,texto),datos||null);

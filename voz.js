@@ -76,7 +76,7 @@ async function fonemas(texto) {
   return ids;
 }
 
-async function atender({ type, voz, texto, largo, de }) {
+async function atender({ type, voz, texto, largo, de, ruido = 0.667, ritmo = 0.8 }) {
   let sesion;
   try {
     sesion = await cargar(voz);
@@ -89,7 +89,7 @@ async function atender({ type, voz, texto, largo, de }) {
     const salida = await sesion.run({
       input: new ort.Tensor('int64', BigInt64Array.from(ids, BigInt), [1, ids.length]),
       input_lengths: new ort.Tensor('int64', BigInt64Array.of(BigInt(ids.length)), [1]),
-      scales: new ort.Tensor('float32', Float32Array.of(0.667, largo, 0.8), [3]),
+      scales: new ort.Tensor('float32', Float32Array.of(ruido, largo, ritmo), [3]),
     });
     const audio = Float32Array.from(salida.output.data);
     postMessage({ type: 'audio', de, texto, audio }, [audio.buffer]);
